@@ -2,6 +2,7 @@
 
 Changes since v3.0.0:
 
+- ci: call the shared Update SDKs workflow instead of the inline script (#163) (matt-edmondson)
 - Read and write a SignificantNumber as a JSON string [minor] (#160) (matt-edmondson)
 - Write a negative value that rounds to zero without its sign in C, P and custom formats [patch] (#152) (matt-edmondson)
 - Round C, P and custom formats once, at the digits the format shows [patch] (#157) (matt-edmondson)
