@@ -1048,9 +1048,9 @@ public readonly record struct SignificantNumber
 	/// the 28 or 29 significant digits <see cref="decimal"/> holds when it can't hold it exactly, so it is rounded
 	/// once, at the digits the format shows. A value too large
 	/// for <see cref="decimal"/>, or too small for <see cref="decimal"/> to keep the 15 significant digits
-	/// <see cref="double"/> would, is written the way <see cref="double"/> writes it. A value outside the finite
-	/// range of <see cref="double"/> can't be written that way, so it throws rather than being written as an
-	/// infinity or a zero.
+	/// <see cref="double"/> would, is written the way <see cref="double"/> writes it. A value outside the
+	/// normal range of <see cref="double"/> can't be written that way, so it throws rather than being written as an
+	/// infinity, a zero, or a subnormal <see cref="double"/> that holds too few digits to be the same number.
 	/// </remarks>
 	/// <exception cref="FormatException">
 	/// The format is not G, R, F, N or E, and the value is too large or too small for <see cref="double"/> to write.
@@ -1201,11 +1201,17 @@ public readonly record struct SignificantNumber
 	/// </summary>
 	/// <param name="format">The format being written, for the exception message.</param>
 	/// <returns>The value as a <see cref="double"/>.</returns>
-	/// <exception cref="FormatException">The value overflows <see cref="double"/> to an infinity, or underflows it to zero.</exception>
+	/// <remarks>
+	/// A subnormal <see cref="double"/> keeps fewer significant bits the smaller it is (4.9E-324 keeps one), so it would
+	/// be written as a different number: 3E-324 as 4.9E-324. Such a value is refused like one that underflows to zero.
+	/// </remarks>
+	/// <exception cref="FormatException">
+	/// The value overflows <see cref="double"/> to an infinity, or underflows it to a subnormal value or zero.
+	/// </exception>
 	private double ToFormattingDouble(ReadOnlySpan<char> format)
 	{
 		double asDouble = Value.To<double>();
-		if (double.IsInfinity(asDouble) || (asDouble == 0 && !PreciseNumber.IsZero(Value)))
+		if (double.IsInfinity(asDouble) || double.IsSubnormal(asDouble) || (asDouble == 0 && !PreciseNumber.IsZero(Value)))
 		{
 			throw new FormatException(
 				$"The format \"{format}\" can't write {PreciseNumber.ToString(Value, "E", CultureInfo.InvariantCulture)}, which is outside the range of double. Use the E or G format instead.");

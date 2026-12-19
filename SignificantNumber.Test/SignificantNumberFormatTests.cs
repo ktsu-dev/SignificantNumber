@@ -154,6 +154,37 @@ public class SignificantNumberFormatTests
 	}
 
 	[TestMethod]
+	[DataRow("3E-324", "0.0E+0")]
+	[DataRow("9.87654321E-322", "0.00000000E+0")]
+	[DataRow("1.234567E-320", "0.000000E+0")]
+	[DataRow("-1.234567E-320", "0.000000E+0")]
+	[DataRow("1.234567E-320", "C")]
+	[DataRow("1.234567E-320", "P")]
+	[DataRow("2E-308", "0.0E+0")]
+	public void ToString_FormatOfSubnormalDoubleValue_Throws(string value, string format)
+	{
+		SignificantNumber number = Parse(value);
+		char[] destination = new char[512];
+
+		Assert.ThrowsExactly<FormatException>(() => number.ToString(format, CultureInfo.InvariantCulture));
+		Assert.ThrowsExactly<FormatException>(() => number.TryFormat(destination, out _, format, CultureInfo.InvariantCulture));
+	}
+
+	[TestMethod]
+	[DataRow("2.5E-308", "0.0E+0", "2.5E-308")]
+	[DataRow("1.234567E-300", "0.000000E+0", "1.234567E-300")]
+	public void ToString_FormatOfSmallestNormalDoubleValues_StillWritesTheValue(string value, string format, string expected)
+	{
+		Assert.AreEqual(expected, Parse(value).ToString(format, CultureInfo.InvariantCulture));
+	}
+
+	[TestMethod]
+	public void ToString_ExactFormatOfSubnormalDoubleValue_StillWritesTheValue()
+	{
+		Assert.AreEqual("3.0E-324", Parse("3E-324").ToString("E1", CultureInfo.InvariantCulture));
+	}
+
+	[TestMethod]
 	public void ToString_ExactFormatOutsideDoubleRange_StillWritesTheValue()
 	{
 		Assert.AreEqual("1.00E+400", Parse("1E400").ToString("E2", CultureInfo.InvariantCulture));
