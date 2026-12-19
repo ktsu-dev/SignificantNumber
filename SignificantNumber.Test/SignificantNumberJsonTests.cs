@@ -72,6 +72,48 @@ public class SignificantNumberJsonTests
 	}
 
 	[TestMethod]
+	[DataRow("9.81", "\"9.81\"")]
+	[DataRow("1200", "\"1200\"")]
+	[DataRow("-4.5E-3", "\"-0.0045\"")]
+	[DataRow("1E19", "\"10000000000000000000\"")]
+	[DataRow("1E-19", "\"0.0000000000000000001\"")]
+	[DataRow("1E20", "\"1E20\"")]
+	[DataRow("-2.5E-20", "\"-25E-21\"")]
+	[DataRow("1E1000000", "\"1E1000000\"")]
+	public void Serialize_LargeExponent_WritesScientificNotation(string text, string expected)
+	{
+		Assert.AreEqual(expected, JsonSerializer.Serialize(Parse(text)));
+	}
+
+	[TestMethod]
+	[DataRow("1.5E170000000")]
+	[DataRow("-2.5E-170000000")]
+	[DataRow("1E1000000")]
+	[DataRow("1.20E25")]
+	public void RoundTrip_HugeExponent_KeepsValueAndSignificantDigits(string text)
+	{
+		SignificantNumber value = Parse(text);
+
+		string json = JsonSerializer.Serialize(value);
+		SignificantNumber back = JsonSerializer.Deserialize<SignificantNumber>(json);
+
+		Assert.IsLessThan(40, json.Length);
+		AssertSame(value, back);
+	}
+
+	[TestMethod]
+	public void DictionaryKey_HugeExponent_RoundTrips()
+	{
+		Dictionary<SignificantNumber, int> map = new() { [Parse("1E170000000")] = 1 };
+
+		string json = JsonSerializer.Serialize(map);
+		Dictionary<SignificantNumber, int> back = JsonSerializer.Deserialize<Dictionary<SignificantNumber, int>>(json)!;
+
+		Assert.AreEqual("{\"1E170000000\":1}", json);
+		Assert.AreEqual(1, back[Parse("1E170000000")]);
+	}
+
+	[TestMethod]
 	public void RoundTrip_Default_IsZero()
 	{
 		SignificantNumber back = JsonSerializer.Deserialize<SignificantNumber>(JsonSerializer.Serialize(default(SignificantNumber)));

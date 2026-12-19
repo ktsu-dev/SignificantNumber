@@ -13,13 +13,21 @@ using System.Text.Json.Serialization;
 /// </summary>
 /// <remarks>
 /// A value is written as a JSON string holding its round-trip ("R") form in the invariant culture, such as
-/// <c>"9.81"</c>, so every digit survives and a reader in any language can parse it. A value is read from either a
+/// <c>"9.81"</c>, so every digit survives and a reader in any language can parse it. When the magnitude of the
+/// exponent is <see cref="MaxPositionalExponent"/> or more, the value is written as its significand and exponent
+/// instead, such as <c>"15E169999999"</c>, because the positional form spells out every zero and becomes too long for
+/// a JSON value. A value is read from either a
 /// JSON string or a JSON number, parsed from its text with <see cref="NumberStyles.Float"/> in the invariant culture,
 /// so a number such as <c>1.20</c> is read as written rather than through <see cref="double"/>.
 /// </remarks>
 public sealed class SignificantNumberJsonConverter : JsonConverter<SignificantNumber>
 {
 	private const NumberStyles Styles = NumberStyles.Float;
+
+	/// <summary>
+	/// The smallest exponent magnitude written as a significand and exponent rather than in positional notation.
+	/// </summary>
+	private const int MaxPositionalExponent = 20;
 
 	/// <inheritdoc/>
 	public override SignificantNumber Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
@@ -49,7 +57,10 @@ public sealed class SignificantNumberJsonConverter : JsonConverter<SignificantNu
 		writer.WritePropertyName(Format(value));
 	}
 
-	private static string Format(SignificantNumber value) => value.ToString("R", CultureInfo.InvariantCulture);
+	private static string Format(SignificantNumber value) =>
+		int.Abs(value.Exponent) < MaxPositionalExponent
+			? value.ToString("R", CultureInfo.InvariantCulture)
+			: string.Create(CultureInfo.InvariantCulture, $"{value.Significand}E{value.Exponent}");
 
 	private static string GetRawText(ref Utf8JsonReader reader)
 	{
