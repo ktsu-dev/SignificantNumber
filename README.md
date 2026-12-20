@@ -212,7 +212,9 @@ A `null` format provider, and `ToString()` with none, mean the current culture f
 ### JSON serialization
 
 System.Text.Json reads and writes a `SignificantNumber` with no registration. It is written as a string in its
-round-trip (`R`) form in the invariant culture, and read from either a string or a number, as written:
+round-trip (`R`) form in the invariant culture, and read from either a string or a number, as written. A value whose
+exponent is 20 or more in magnitude is written as its significand and exponent instead, so `1.5E170000000` becomes
+`"15E169999999"` rather than a string of 170 million digits:
 
 ```csharp
 record Reading(string Name, SignificantNumber Value);
