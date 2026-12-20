@@ -1209,9 +1209,9 @@ public readonly record struct SignificantNumber
 	/// </summary>
 	/// <param name="Mantissa">The magnitude of the digits kept, as an integer.</param>
 	/// <param name="Scale">The number of decimal places the digits kept have.</param>
-	/// <param name="IsNegative">Whether the value is negative.</param>
+	/// <param name="Negative">Whether the value is negative.</param>
 	/// <param name="Dropped">How the digits dropped compare with half of the last one kept.</param>
-	private readonly record struct DecimalDigits(BigInteger Mantissa, int Scale, bool IsNegative, DroppedDigits Dropped)
+	private readonly record struct DecimalDigits(BigInteger Mantissa, int Scale, bool Negative, DroppedDigits Dropped)
 	{
 		/// <summary>
 		/// Builds the <see cref="decimal"/> whose magnitude is <paramref name="steps"/> of the last kept digit away
@@ -1228,7 +1228,7 @@ public readonly record struct SignificantNumber
 				BitConverter.ToInt32(bytes, 0),
 				BitConverter.ToInt32(bytes, 4),
 				BitConverter.ToInt32(bytes, 8),
-				IsNegative,
+				Negative,
 				(byte)Scale);
 		}
 	}
@@ -1261,9 +1261,12 @@ public readonly record struct SignificantNumber
 			bool fits = remainder.IsZero ? mantissa <= DecimalMaxMantissa : mantissa < DecimalMaxMantissa;
 			if (fits || drop == scale)
 			{
-				DroppedDigits dropped = remainder.IsZero
-					? DroppedDigits.None
-					: remainder * 2 >= divisor ? DroppedDigits.HalfOrMore : DroppedDigits.LessThanHalf;
+				DroppedDigits dropped = DroppedDigits.None;
+				if (!remainder.IsZero)
+				{
+					dropped = remainder * 2 >= divisor ? DroppedDigits.HalfOrMore : DroppedDigits.LessThanHalf;
+				}
+
 				return new(mantissa, scale - drop, isNegative, dropped);
 			}
 
