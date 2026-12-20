@@ -227,6 +227,41 @@ public class SignificantNumberFormatTests
 		Assert.AreEqual(expected, destination[..charsWritten].ToString());
 	}
 
+	// When the format shows the last digit decimal keeps, the digits decimal drops decide how it rounds, so they
+	// were truncated toward zero instead: ...789.6 gave ...789 under "0" while N0 gave ...790 (#167).
+	[TestMethod]
+	[DataRow("12345678901234567890123456789.6", "0", "12345678901234567890123456790")]
+	[DataRow("-12345678901234567890123456789.6", "0", "-12345678901234567890123456790")]
+	[DataRow("12345678901234567890123456789.6", "C0", "¤12,345,678,901,234,567,890,123,456,790")]
+	[DataRow("12345678901234567890123456789.4", "0", "12345678901234567890123456789")]
+	[DataRow("12345678901234567890123456789.5", "0", "12345678901234567890123456790")]
+	[DataRow("1.23456789012345678901234567896", "0.0000000000000000000000000000", "1.2345678901234567890123456790")]
+	[DataRow("-1.23456789012345678901234567896", "0.0000000000000000000000000000", "-1.2345678901234567890123456790")]
+	[DataRow("1.23456789012345678901234567894", "0.0000000000000000000000000000", "1.2345678901234567890123456789")]
+	[DataRow("1.23456789012345678901234567895", "0.0000000000000000000000000000", "1.2345678901234567890123456790")]
+	[DataRow("1.23456789012345678901234567896", "0.0000000000000000000000000###", "1.234567890123456789012345679")]
+	[DataRow("1.2345678901234567890123456789e-13", "0.000000000000000E+0", "1.234567890123457E-13")]
+	[DataRow("1.2345678901234567890123456789e-13", "0.000000000000000000000E+0", "1.234567890123457000000E-13")]
+	public void ToString_CustomFormat_ShowsLastDigitDecimalKeeps_RoundsIt(string value, string format, string expected)
+	{
+		Span<char> destination = stackalloc char[128];
+
+		Assert.AreEqual(expected, Parse(value).ToString(format, CultureInfo.InvariantCulture));
+		Assert.IsTrue(Parse(value).TryFormat(destination, out int charsWritten, format, CultureInfo.InvariantCulture));
+		Assert.AreEqual(expected, destination[..charsWritten].ToString());
+	}
+
+	[TestMethod]
+	[DataRow("12345678901234567890123456789.6", "0", "N0")]
+	[DataRow("1.23456789012345678901234567896", "0.0000000000000000000000000000", "F28")]
+	[DataRow("-1.23456789012345678901234567896", "0.0000000000000000000000000000", "F28")]
+	public void ToString_CustomFormat_ShowsLastDigitDecimalKeeps_AgreesWithExactFormat(string value, string custom, string exact)
+	{
+		SignificantNumber number = Parse(value);
+
+		Assert.AreEqual(number.ToString(exact, CultureInfo.InvariantCulture).Replace(",", "", StringComparison.Ordinal), number.ToString(custom, CultureInfo.InvariantCulture));
+	}
+
 	[TestMethod]
 	[DataRow("1.00499999999999999999999999999999")]
 	[DataRow("-1.00499999999999999999999999999999")]
