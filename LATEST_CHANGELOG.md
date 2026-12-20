@@ -1,6 +1,7 @@
-## v3.1.1-pre.1 (prerelease)
+## v3.1.1 (patch)
 
 Changes since v3.1.0:
 
-- Bump the ktsu group with 10 updates (dependabot[bot])
+- Refuse C, P and custom formats for a value double holds only as a subnormal [patch] (Claude)
+- Write a large-exponent SignificantNumber to JSON as significand and exponent [patch] (Claude)
 
