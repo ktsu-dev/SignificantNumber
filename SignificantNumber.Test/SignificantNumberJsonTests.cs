@@ -102,6 +102,35 @@ public class SignificantNumberJsonTests
 	}
 
 	[TestMethod]
+	[DataRow("1E-2147483648")]
+	[DataRow("-7E-2147483648")]
+	[DataRow("1E2147483647")]
+	public void RoundTrip_IntBoundaryExponent_WritesScientificNotation(string text)
+	{
+		SignificantNumber value = Parse(text);
+
+		string json = JsonSerializer.Serialize(value);
+		SignificantNumber back = JsonSerializer.Deserialize<SignificantNumber>(json);
+
+		Assert.AreEqual($"\"{text}\"", json);
+		AssertSame(value, back);
+	}
+
+	[TestMethod]
+	[DataRow("1E-2147483648")]
+	[DataRow("1E2147483647")]
+	public void DictionaryKey_IntBoundaryExponent_RoundTrips(string text)
+	{
+		Dictionary<SignificantNumber, int> map = new() { [Parse(text)] = 1 };
+
+		string json = JsonSerializer.Serialize(map);
+		Dictionary<SignificantNumber, int> back = JsonSerializer.Deserialize<Dictionary<SignificantNumber, int>>(json)!;
+
+		Assert.AreEqual($"{{\"{text}\":1}}", json);
+		Assert.AreEqual(1, back[Parse(text)]);
+	}
+
+	[TestMethod]
 	public void DictionaryKey_HugeExponent_RoundTrips()
 	{
 		Dictionary<SignificantNumber, int> map = new() { [Parse("1E170000000")] = 1 };
