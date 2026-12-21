@@ -1159,24 +1159,13 @@ public readonly record struct SignificantNumber
 
 		bool percent = char.ToUpperInvariant(format[0]) == 'P';
 		NumberFormatInfo info = NumberFormatInfo.GetInstance(provider);
-		NumberFormatInfo numberInfo = (NumberFormatInfo)info.Clone();
-		numberInfo.NumberDecimalSeparator = percent ? info.PercentDecimalSeparator : info.CurrencyDecimalSeparator;
-		numberInfo.NumberGroupSeparator = percent ? info.PercentGroupSeparator : info.CurrencyGroupSeparator;
-		numberInfo.NumberGroupSizes = percent ? info.PercentGroupSizes : info.CurrencyGroupSizes;
-
-		int decimalDigits = precisionText.IsEmpty
-			? percent ? info.PercentDecimalDigits : info.CurrencyDecimalDigits
-			: int.Parse(precisionText.ToString(), NumberStyles.None, CultureInfo.InvariantCulture);
 		if (percent)
 		{
 			magnitude *= Hundred;
 		}
 
-		string number = PreciseNumber.ToString(magnitude, "N" + decimalDigits.ToString(CultureInfo.InvariantCulture), numberInfo);
-		bool negative = PreciseNumber.IsNegative(Value);
-		string pattern = percent
-			? negative ? PercentNegativePatterns[info.PercentNegativePattern] : PercentPositivePatterns[info.PercentPositivePattern]
-			: negative ? CurrencyNegativePatterns[info.CurrencyNegativePattern] : CurrencyPositivePatterns[info.CurrencyPositivePattern];
+		string number = PreciseNumber.ToString(magnitude, NumberFormatFor(precisionText, info, percent), NumberInfoFor(info, percent));
+		string pattern = PatternFor(info, percent, PreciseNumber.IsNegative(Value));
 
 		StringBuilder builder = new(pattern.Length + number.Length + 8);
 		foreach (char part in pattern)
@@ -1193,6 +1182,64 @@ public readonly record struct SignificantNumber
 
 		result = builder.ToString();
 		return true;
+	}
+
+	/// <summary>
+	/// Builds the N format that writes a C or P value's number part, with the format's precision or else the culture's
+	/// currency or percent decimal digits.
+	/// </summary>
+	private static string NumberFormatFor(ReadOnlySpan<char> precisionText, NumberFormatInfo info, bool percent)
+	{
+		int decimalDigits;
+		if (!precisionText.IsEmpty)
+		{
+			decimalDigits = int.Parse(precisionText.ToString(), NumberStyles.None, CultureInfo.InvariantCulture);
+		}
+		else if (percent)
+		{
+			decimalDigits = info.PercentDecimalDigits;
+		}
+		else
+		{
+			decimalDigits = info.CurrencyDecimalDigits;
+		}
+
+		return "N" + decimalDigits.ToString(CultureInfo.InvariantCulture);
+	}
+
+	/// <summary>
+	/// Copies <paramref name="info"/> with its number separators and group sizes taken from its currency or percent ones.
+	/// </summary>
+	private static NumberFormatInfo NumberInfoFor(NumberFormatInfo info, bool percent)
+	{
+		NumberFormatInfo numberInfo = (NumberFormatInfo)info.Clone();
+		if (percent)
+		{
+			numberInfo.NumberDecimalSeparator = info.PercentDecimalSeparator;
+			numberInfo.NumberGroupSeparator = info.PercentGroupSeparator;
+			numberInfo.NumberGroupSizes = info.PercentGroupSizes;
+		}
+		else
+		{
+			numberInfo.NumberDecimalSeparator = info.CurrencyDecimalSeparator;
+			numberInfo.NumberGroupSeparator = info.CurrencyGroupSeparator;
+			numberInfo.NumberGroupSizes = info.CurrencyGroupSizes;
+		}
+
+		return numberInfo;
+	}
+
+	/// <summary>
+	/// Picks the culture's currency or percent pattern for a positive or negative value.
+	/// </summary>
+	private static string PatternFor(NumberFormatInfo info, bool percent, bool negative)
+	{
+		if (percent)
+		{
+			return negative ? PercentNegativePatterns[info.PercentNegativePattern] : PercentPositivePatterns[info.PercentPositivePattern];
+		}
+
+		return negative ? CurrencyNegativePatterns[info.CurrencyNegativePattern] : CurrencyPositivePatterns[info.CurrencyPositivePattern];
 	}
 
 	private static readonly PreciseNumber Hundred = 100.ToPreciseNumber();
