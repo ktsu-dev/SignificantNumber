@@ -3,6 +3,7 @@
 namespace SignificantNumber.Test;
 
 using System.Globalization;
+using System.Numerics;
 using ktsu.SignificantNumber;
 
 /// <summary>
@@ -119,6 +120,85 @@ public class SignificantNumberFormatTests
 		SignificantNumber value = Parse("1E-40");
 
 		Assert.AreEqual(1e-40.ToString("0.##E+0", CultureInfo.InvariantCulture), value.ToString("0.##E+0", CultureInfo.InvariantCulture));
+	}
+
+	[TestMethod]
+	[DataRow("1.5E29", "C0", "¤150,000,000,000,000,000,000,000,000,000")]
+	[DataRow("8E28", "C0", "¤80,000,000,000,000,000,000,000,000,000")]
+	[DataRow("1E30", "C", "¤1,000,000,000,000,000,000,000,000,000,000.00")]
+	[DataRow("-1E30", "C", "(¤1,000,000,000,000,000,000,000,000,000,000.00)")]
+	[DataRow("-8E28", "C1", "(¤80,000,000,000,000,000,000,000,000,000.0)")]
+	[DataRow("1.25E29", "C3", "¤125,000,000,000,000,000,000,000,000,000.000")]
+	[DataRow("1E30", "P", "100,000,000,000,000,000,000,000,000,000,000.00 %")]
+	[DataRow("-1E30", "P", "-100,000,000,000,000,000,000,000,000,000,000.00 %")]
+	[DataRow("8E28", "P0", "8,000,000,000,000,000,000,000,000,000,000 %")]
+	[DataRow("-1.5E29", "P1", "-15,000,000,000,000,000,000,000,000,000,000.0 %")]
+	public void ToString_CurrencyOrPercentAboveDecimalRange_WritesTheExactValue(string value, string format, string expected)
+	{
+		SignificantNumber number = Parse(value);
+		char[] destination = new char[512];
+
+		Assert.AreEqual(expected, number.ToString(format, CultureInfo.InvariantCulture));
+		Assert.IsTrue(number.TryFormat(destination, out int written, format, CultureInfo.InvariantCulture));
+		Assert.AreEqual(expected, new string(destination, 0, written));
+	}
+
+	/// <summary>
+	/// Above decimal's range, C and P follow every currency and percent pattern, separator and group size a culture
+	/// sets, exactly as decimal does for a value it holds. Each value is written next to the same digits a thousand
+	/// times smaller, which decimal holds, so only the number part may differ.
+	/// </summary>
+	[TestMethod]
+	public void ToString_CurrencyOrPercentAboveDecimalRange_FollowsTheCulturesPatterns()
+	{
+		for (int positive = 0; positive <= 3; positive++)
+		{
+			for (int negative = 0; negative <= 16; negative++)
+			{
+				NumberFormatInfo info = (NumberFormatInfo)CultureInfo.InvariantCulture.NumberFormat.Clone();
+				info.CurrencySymbol = "EUR";
+				info.CurrencyDecimalSeparator = ",";
+				info.CurrencyGroupSeparator = ".";
+				info.CurrencyGroupSizes = [3, 2];
+				info.CurrencyDecimalDigits = 1;
+				info.CurrencyPositivePattern = positive;
+				info.CurrencyNegativePattern = negative;
+				info.PercentSymbol = "pct";
+				info.PercentDecimalSeparator = "'";
+				info.PercentGroupSeparator = "_";
+				info.PercentGroupSizes = [2];
+				info.PercentDecimalDigits = 3;
+				info.PercentPositivePattern = positive;
+				info.PercentNegativePattern = negative % 12;
+				info.NegativeSign = "~";
+
+				foreach (string format in new[] { "C", "C2", "P", "P0" })
+				{
+					bool percent = format[0] == 'P';
+					NumberFormatInfo numberInfo = (NumberFormatInfo)info.Clone();
+					numberInfo.NumberDecimalSeparator = percent ? info.PercentDecimalSeparator : info.CurrencyDecimalSeparator;
+					numberInfo.NumberGroupSeparator = percent ? info.PercentGroupSeparator : info.CurrencyGroupSeparator;
+					numberInfo.NumberGroupSizes = percent ? info.PercentGroupSizes : info.CurrencyGroupSizes;
+					int digits = format.Length > 1 ? int.Parse(format[1..], CultureInfo.InvariantCulture) : percent ? info.PercentDecimalDigits : info.CurrencyDecimalDigits;
+					string numberFormat = "N" + digits.ToString(CultureInfo.InvariantCulture);
+					int scale = percent ? 100 : 1;
+
+					foreach (string sign in new[] { string.Empty, "-" })
+					{
+						// decimal holds the small value, and the large one is the same digits 10,000 times larger.
+						decimal small = decimal.Parse(sign + "12345678901234567890123456", CultureInfo.InvariantCulture);
+						SignificantNumber large = Parse(sign + "123456789012345678901234560000");
+						string smallNumber = (Math.Abs(small) * scale).ToString(numberFormat, numberInfo);
+						string largeNumber = (BigInteger.Parse("123456789012345678901234560000", CultureInfo.InvariantCulture) * scale).ToString(numberFormat, numberInfo);
+						string smallText = small.ToString(format, info);
+						Assert.Contains(smallNumber, smallText, $"test setup: {format} with patterns {positive}/{negative}");
+						string expected = smallText.Replace(smallNumber, largeNumber, StringComparison.Ordinal);
+
+						Assert.AreEqual(expected, large.ToString(format, info), $"{format} with patterns {positive}/{negative}");
+					}
+				}
+			}
+		}
 	}
 
 	[TestMethod]
