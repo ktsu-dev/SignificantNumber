@@ -58,7 +58,7 @@ public sealed class SignificantNumberJsonConverter : JsonConverter<SignificantNu
 	}
 
 	private static string Format(SignificantNumber value) =>
-		int.Abs(value.Exponent) < MaxPositionalExponent
+		value.Exponent is > -MaxPositionalExponent and < MaxPositionalExponent
 			? value.ToString("R", CultureInfo.InvariantCulture)
 			: string.Create(CultureInfo.InvariantCulture, $"{value.Significand}E{value.Exponent}");
 
