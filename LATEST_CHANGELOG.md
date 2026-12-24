@@ -1,7 +1,8 @@
-## v3.1.1 (patch)
+## v3.1.2 (patch)
 
-Changes since v3.1.0:
+Changes since v3.1.1:
 
-- Refuse C, P and custom formats for a value double holds only as a subnormal [patch] (Claude)
-- Write a large-exponent SignificantNumber to JSON as significand and exponent [patch] (Claude)
+- [patch] Serialize a value whose exponent is int.MinValue (Claude)
+- Rename DecimalDigits.IsNegative and unnest a ternary, per SonarQube [patch] (Claude)
+- Round the last digit decimal keeps in C, P and custom formats instead of truncating it [patch] (Claude)
 
