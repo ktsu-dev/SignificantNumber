@@ -1044,9 +1044,10 @@ public readonly record struct SignificantNumber
 	/// <inheritdoc/>
 	/// <remarks>
 	/// The standard formats G, R, F, N and E are written from the exact value. Any other format, such as C, P or a
-	/// custom pattern like <c>0.00</c>, is written the way <see cref="decimal"/> writes the same value, cut to
-	/// the 28 or 29 significant digits <see cref="decimal"/> holds when it can't hold it exactly, so it is rounded
-	/// once, at the digits the format shows. A value too large
+	/// custom pattern like <c>0.00</c>, is written the way <see cref="decimal"/> writes the same value, limited to
+	/// the digits <see cref="decimal"/> holds when it can't hold it exactly. It is rounded once, at the digits the
+	/// format shows, including when the format shows the last digit <see cref="decimal"/> keeps; digits past that
+	/// are written as zeros. A value too large
 	/// for <see cref="decimal"/>, or too small for <see cref="decimal"/> to keep the 15 significant digits
 	/// <see cref="double"/> would, is written the way <see cref="double"/> writes it. A value outside the
 	/// normal range of <see cref="double"/> can't be written that way, so it throws rather than being written as an
@@ -1069,7 +1070,7 @@ public readonly record struct SignificantNumber
 			return PreciseNumber.ToString(Value, format, formatProvider);
 		}
 
-		if (TryToFormattingDecimal(out decimal asDecimal))
+		if (TryToFormattingDecimal(format, formatProvider, out decimal asDecimal))
 		{
 			return asDecimal.ToString(format, formatProvider);
 		}
@@ -1087,7 +1088,7 @@ public readonly record struct SignificantNumber
 			return Value.TryFormat(destination, out charsWritten, format, provider);
 		}
 
-		if (TryToFormattingDecimal(out decimal asDecimal))
+		if (TryToFormattingDecimal(format, provider, out decimal asDecimal))
 		{
 			return asDecimal.TryFormat(destination, out charsWritten, format, provider);
 		}
@@ -1128,9 +1129,29 @@ public readonly record struct SignificantNumber
 	/// Converts the current instance to the <see cref="decimal"/> that formats it, when <see cref="decimal"/> holds it
 	/// exactly or keeps at least as many significant digits as <see cref="double"/> would.
 	/// </summary>
+	/// <param name="format">The format the <see cref="decimal"/> will be written in.</param>
+	/// <param name="provider">The format provider it will be written with.</param>
 	/// <param name="asDecimal">The value as a <see cref="decimal"/>, when the method returns <see langword="true"/>.</param>
 	/// <returns><see langword="true"/> if the value should be formatted as <paramref name="asDecimal"/>; otherwise, <see langword="false"/>.</returns>
-	private bool TryToFormattingDecimal(out decimal asDecimal)
+	/// <remarks>
+	/// When <see cref="decimal"/> can't hold the value, it lies strictly between two neighbouring <see cref="decimal"/>
+	/// values, <c>low</c> (toward zero) and <c>high</c>. Formatting rounds, so it never decreases as the value grows:
+	/// <list type="bullet">
+	/// <item>If <c>low</c> and <c>high</c> are written the same, the value is written that way too, so <c>low</c> is
+	/// used. This is the usual case, a format showing fewer digits than <see cref="decimal"/> keeps. Rounding the
+	/// value to <see cref="decimal"/> first would round twice: <c>1.00499…9</c> would become <c>1.005</c> and then
+	/// <c>1.01</c> under <c>C2</c>.</item>
+	/// <item>If they are written differently and the format shows the last digit <see cref="decimal"/> keeps, the
+	/// dropped digits decide how that digit rounds, so the value is rounded to <see cref="decimal"/>, half away from
+	/// zero as <see cref="decimal"/> rounds when it formats. Truncating there gave <c>…789</c> for <c>…789.6</c>
+	/// under <c>0</c>.</item>
+	/// <item>Otherwise <c>high</c> is the halfway point of a coarser digit the format shows. The value is below it,
+	/// so <c>low</c> is used.</item>
+	/// </list>
+	/// The format shows the last kept digit exactly when <c>low</c> and the <see cref="decimal"/> just below it are
+	/// written differently. A halfway point of a coarser digit is at least ten of those steps from the next.
+	/// </remarks>
+	private bool TryToFormattingDecimal(ReadOnlySpan<char> format, IFormatProvider provider, out decimal asDecimal)
 	{
 		PreciseNumber magnitude = PreciseNumber.Abs(Value);
 		if (magnitude > DecimalMaxValue)
@@ -1139,51 +1160,118 @@ public readonly record struct SignificantNumber
 			return false;
 		}
 
-		asDecimal = TruncateToDecimal(Value);
-		return magnitude >= DecimalFormattingMinMagnitude || asDecimal.ToPreciseNumber() == Value;
+		DecimalDigits digits = SplitToDecimal(Value);
+		asDecimal = digits.ToDecimal(0);
+		if (digits.Dropped == DroppedDigits.None)
+		{
+			return true;
+		}
+
+		if (magnitude < DecimalFormattingMinMagnitude)
+		{
+			return false;
+		}
+
+		string? formatText = format.IsEmpty ? null : format.ToString();
+		string lowText = asDecimal.ToString(formatText, provider);
+		decimal high = digits.ToDecimal(1);
+		if (lowText == high.ToString(formatText, provider))
+		{
+			return true;
+		}
+
+		bool showsLastDigit = lowText != digits.ToDecimal(-1).ToString(formatText, provider);
+		if (showsLastDigit && digits.Dropped == DroppedDigits.HalfOrMore)
+		{
+			asDecimal = high;
+		}
+
+		return true;
 	}
 
 	/// <summary>
-	/// Converts a value no larger in magnitude than <see cref="decimal.MaxValue"/> to <see cref="decimal"/>, dropping
-	/// the digits <see cref="decimal"/> can't hold rather than rounding them.
+	/// How the digits dropped to fit a value in <see cref="decimal"/> compare with half of its last kept digit.
+	/// </summary>
+	private enum DroppedDigits
+	{
+		/// <summary>No non-zero digit was dropped.</summary>
+		None,
+
+		/// <summary>The dropped digits are less than half of the last kept digit.</summary>
+		LessThanHalf,
+
+		/// <summary>The dropped digits are at least half of the last kept digit.</summary>
+		HalfOrMore,
+	}
+
+	/// <summary>
+	/// A value cut to the digits <see cref="decimal"/> holds, toward zero.
+	/// </summary>
+	/// <param name="Mantissa">The magnitude of the digits kept, as an integer.</param>
+	/// <param name="Scale">The number of decimal places the digits kept have.</param>
+	/// <param name="Negative">Whether the value is negative.</param>
+	/// <param name="Dropped">How the digits dropped compare with half of the last one kept.</param>
+	private readonly record struct DecimalDigits(BigInteger Mantissa, int Scale, bool Negative, DroppedDigits Dropped)
+	{
+		/// <summary>
+		/// Builds the <see cref="decimal"/> whose magnitude is <paramref name="steps"/> of the last kept digit away
+		/// from the digits kept.
+		/// </summary>
+		/// <param name="steps">How many of the last kept digit to add to the magnitude.</param>
+		/// <returns>The <see cref="decimal"/>.</returns>
+		public decimal ToDecimal(int steps)
+		{
+			BigInteger mantissa = Mantissa + steps;
+			byte[] bytes = new byte[12];
+			mantissa.TryWriteBytes(bytes, out _, isUnsigned: true, isBigEndian: false);
+			return new decimal(
+				BitConverter.ToInt32(bytes, 0),
+				BitConverter.ToInt32(bytes, 4),
+				BitConverter.ToInt32(bytes, 8),
+				Negative,
+				(byte)Scale);
+		}
+	}
+
+	/// <summary>
+	/// Cuts a value no larger in magnitude than <see cref="decimal.MaxValue"/> to the digits <see cref="decimal"/>
+	/// holds, toward zero, recording how the dropped digits compare with half of the last one kept.
 	/// </summary>
 	/// <remarks>
-	/// The <see cref="decimal"/> is formatted, and so rounded, a second time. Rounding here as well would round twice:
-	/// <c>1.00499…9</c> with more digits than <see cref="decimal"/> holds would become <c>1.005</c> and then
-	/// <c>1.01</c> under <c>C2</c>. Every halfway point <see cref="decimal"/> can format at is exactly representable,
-	/// so the truncated value rounds the same way the exact value does at any position the format shows.
+	/// When digits are dropped, one more is dropped if needed so that the <see cref="decimal"/> one step further from
+	/// zero can still be built.
 	/// </remarks>
-	/// <param name="value">The value to convert.</param>
-	/// <returns>The value, truncated toward zero to the digits <see cref="decimal"/> holds.</returns>
-	private static decimal TruncateToDecimal(PreciseNumber value)
+	/// <param name="value">The value to cut.</param>
+	/// <returns>The digits kept and how the dropped ones compare with half of the last one kept.</returns>
+	private static DecimalDigits SplitToDecimal(PreciseNumber value)
 	{
+		bool isNegative = value.Significand.Sign < 0;
+		BigInteger significand = BigInteger.Abs(value.Significand);
 		if (value.Exponent >= 0)
 		{
-			return value.To<decimal>();
+			return new(significand * BigInteger.Pow(10, value.Exponent), 0, isNegative, DroppedDigits.None);
 		}
 
-		BigInteger significand = BigInteger.Abs(value.Significand);
 		int scale = -value.Exponent;
-		if (scale > DecimalMaxScale)
+		int drop = Math.Max(scale - DecimalMaxScale, 0);
+		while (true)
 		{
-			significand /= BigInteger.Pow(10, scale - DecimalMaxScale);
-			scale = DecimalMaxScale;
-		}
+			BigInteger divisor = BigInteger.Pow(10, drop);
+			BigInteger mantissa = BigInteger.DivRem(significand, divisor, out BigInteger remainder);
+			bool fits = remainder.IsZero ? mantissa <= DecimalMaxMantissa : mantissa < DecimalMaxMantissa;
+			if (fits || drop == scale)
+			{
+				DroppedDigits dropped = DroppedDigits.None;
+				if (!remainder.IsZero)
+				{
+					dropped = remainder * 2 >= divisor ? DroppedDigits.HalfOrMore : DroppedDigits.LessThanHalf;
+				}
 
-		while (significand > DecimalMaxMantissa)
-		{
-			significand /= 10;
-			scale--;
-		}
+				return new(mantissa, scale - drop, isNegative, dropped);
+			}
 
-		byte[] bytes = new byte[12];
-		significand.TryWriteBytes(bytes, out _, isUnsigned: true, isBigEndian: false);
-		return new decimal(
-			BitConverter.ToInt32(bytes, 0),
-			BitConverter.ToInt32(bytes, 4),
-			BitConverter.ToInt32(bytes, 8),
-			value.Significand.Sign < 0,
-			(byte)scale);
+			drop++;
+		}
 	}
 
 	/// <summary>
