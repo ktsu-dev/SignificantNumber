@@ -1,8 +1,6 @@
-## v3.1.2 (patch)
+## v3.1.3-pre.1 (prerelease)
 
-Changes since v3.1.1:
+Changes since v3.1.2:
 
-- [patch] Serialize a value whose exponent is int.MinValue (Claude)
-- Rename DecimalDigits.IsNegative and unnest a ternary, per SonarQube [patch] (Claude)
-- Round the last digit decimal keeps in C, P and custom formats instead of truncating it [patch] (Claude)
+- Bump the ktsu group with 10 updates (dependabot[bot])
 
