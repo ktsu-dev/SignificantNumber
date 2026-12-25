@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 using System.Text.Json.Serialization;
 
 using ktsu.PreciseNumber;
@@ -1047,7 +1048,8 @@ public readonly record struct SignificantNumber
 	/// custom pattern like <c>0.00</c>, is written the way <see cref="decimal"/> writes the same value, limited to
 	/// the digits <see cref="decimal"/> holds when it can't hold it exactly. It is rounded once, at the digits the
 	/// format shows, including when the format shows the last digit <see cref="decimal"/> keeps; digits past that
-	/// are written as zeros. A value too large
+	/// are written as zeros. C and P write a value too large for <see cref="decimal"/> from its exact digits, in the
+	/// culture's currency or percent pattern. Any other value too large
 	/// for <see cref="decimal"/>, or too small for <see cref="decimal"/> to keep the 15 significant digits
 	/// <see cref="double"/> would, is written the way <see cref="double"/> writes it. A value outside the
 	/// normal range of <see cref="double"/> can't be written that way, so it throws rather than being written as an
@@ -1075,6 +1077,11 @@ public readonly record struct SignificantNumber
 			return asDecimal.ToString(format, formatProvider);
 		}
 
+		if (TryFormatCurrencyOrPercentExactly(format, formatProvider, out string? exact))
+		{
+			return exact;
+		}
+
 		return WithoutSignOfRoundedZero(ToFormattingDouble(format), format, formatProvider).ToString(format, formatProvider);
 	}
 
@@ -1093,8 +1100,166 @@ public readonly record struct SignificantNumber
 			return asDecimal.TryFormat(destination, out charsWritten, format, provider);
 		}
 
+		if (TryFormatCurrencyOrPercentExactly(format, provider, out string? exact))
+		{
+			if (exact.AsSpan().TryCopyTo(destination))
+			{
+				charsWritten = exact.Length;
+				return true;
+			}
+
+			charsWritten = 0;
+			return false;
+		}
+
 		return WithoutSignOfRoundedZero(ToFormattingDouble(format), format.ToString(), provider).TryFormat(destination, out charsWritten, format, provider);
 	}
+
+	/// <summary>
+	/// Writes a value too large for <see cref="decimal"/> in the C or P format from its exact digits.
+	/// </summary>
+	/// <param name="format">The format to write.</param>
+	/// <param name="provider">The format provider to write with.</param>
+	/// <param name="result">The formatted value, when the method returns <see langword="true"/>.</param>
+	/// <returns>
+	/// <see langword="true"/> if <paramref name="format"/> is C or P, with an optional precision, and the value is too
+	/// large for <see cref="decimal"/>; otherwise, <see langword="false"/>.
+	/// </returns>
+	/// <remarks>
+	/// For C and P, <see cref="double"/> writes its own exact binary value digit for digit, so above
+	/// <see cref="decimal"/>'s range every digit past about the 17th would be noise: 1.5E29 under C0 would read
+	/// ¤149,999,999,999,999,995,945,819,308,032. Instead the magnitude, times 100 for P, is written in the N format
+	/// with the culture's currency or percent separators, group sizes and decimal digits, and placed in the culture's
+	/// currency or percent pattern, as <see cref="decimal"/> does for a value it holds. A value outside the normal
+	/// range of <see cref="double"/> still throws, as it does for every other format that isn't written exactly.
+	/// </remarks>
+	private bool TryFormatCurrencyOrPercentExactly(ReadOnlySpan<char> format, IFormatProvider provider, [NotNullWhen(true)] out string? result)
+	{
+		result = null;
+		if (format.IsEmpty || char.ToUpperInvariant(format[0]) is not ('C' or 'P'))
+		{
+			return false;
+		}
+
+		ReadOnlySpan<char> precisionText = format[1..];
+		foreach (char digit in precisionText)
+		{
+			if (!char.IsAsciiDigit(digit))
+			{
+				return false;
+			}
+		}
+
+		PreciseNumber magnitude = PreciseNumber.Abs(Value);
+		if (magnitude <= DecimalMaxValue)
+		{
+			return false;
+		}
+
+		_ = ToFormattingDouble(format);
+
+		bool percent = char.ToUpperInvariant(format[0]) == 'P';
+		NumberFormatInfo info = NumberFormatInfo.GetInstance(provider);
+		if (percent)
+		{
+			magnitude *= Hundred;
+		}
+
+		string number = PreciseNumber.ToString(magnitude, NumberFormatFor(precisionText, info, percent), NumberInfoFor(info, percent));
+		string pattern = PatternFor(info, percent, PreciseNumber.IsNegative(Value));
+
+		StringBuilder builder = new(pattern.Length + number.Length + 8);
+		foreach (char part in pattern)
+		{
+			_ = part switch
+			{
+				'n' => builder.Append(number),
+				'$' => builder.Append(info.CurrencySymbol),
+				'%' => builder.Append(info.PercentSymbol),
+				'-' => builder.Append(info.NegativeSign),
+				_ => builder.Append(part),
+			};
+		}
+
+		result = builder.ToString();
+		return true;
+	}
+
+	/// <summary>
+	/// Builds the N format that writes a C or P value's number part, with the format's precision or else the culture's
+	/// currency or percent decimal digits.
+	/// </summary>
+	private static string NumberFormatFor(ReadOnlySpan<char> precisionText, NumberFormatInfo info, bool percent)
+	{
+		int decimalDigits;
+		if (!precisionText.IsEmpty)
+		{
+			decimalDigits = int.Parse(precisionText.ToString(), NumberStyles.None, CultureInfo.InvariantCulture);
+		}
+		else if (percent)
+		{
+			decimalDigits = info.PercentDecimalDigits;
+		}
+		else
+		{
+			decimalDigits = info.CurrencyDecimalDigits;
+		}
+
+		return "N" + decimalDigits.ToString(CultureInfo.InvariantCulture);
+	}
+
+	/// <summary>
+	/// Copies <paramref name="info"/> with its number separators and group sizes taken from its currency or percent ones.
+	/// </summary>
+	private static NumberFormatInfo NumberInfoFor(NumberFormatInfo info, bool percent)
+	{
+		NumberFormatInfo numberInfo = (NumberFormatInfo)info.Clone();
+		if (percent)
+		{
+			numberInfo.NumberDecimalSeparator = info.PercentDecimalSeparator;
+			numberInfo.NumberGroupSeparator = info.PercentGroupSeparator;
+			numberInfo.NumberGroupSizes = info.PercentGroupSizes;
+		}
+		else
+		{
+			numberInfo.NumberDecimalSeparator = info.CurrencyDecimalSeparator;
+			numberInfo.NumberGroupSeparator = info.CurrencyGroupSeparator;
+			numberInfo.NumberGroupSizes = info.CurrencyGroupSizes;
+		}
+
+		return numberInfo;
+	}
+
+	/// <summary>
+	/// Picks the culture's currency or percent pattern for a positive or negative value.
+	/// </summary>
+	private static string PatternFor(NumberFormatInfo info, bool percent, bool negative)
+	{
+		if (percent)
+		{
+			return negative ? PercentNegativePatterns[info.PercentNegativePattern] : PercentPositivePatterns[info.PercentPositivePattern];
+		}
+
+		return negative ? CurrencyNegativePatterns[info.CurrencyNegativePattern] : CurrencyPositivePatterns[info.CurrencyPositivePattern];
+	}
+
+	private static readonly PreciseNumber Hundred = 100.ToPreciseNumber();
+
+	// The patterns NumberFormatInfo's pattern properties index, as .NET writes them: n is the number, $ the currency
+	// symbol, % the percent symbol and - the negative sign.
+	private static readonly string[] CurrencyPositivePatterns = ["$n", "n$", "$ n", "n $"];
+
+	private static readonly string[] CurrencyNegativePatterns =
+	[
+		"($n)", "-$n", "$-n", "$n-", "(n$)", "-n$", "n-$", "n$-", "-n $", "-$ n", "n $-", "$ n-", "$ -n", "n- $", "($ n)", "(n $)", "$- n",
+	];
+
+	private static readonly string[] PercentPositivePatterns = ["n %", "n%", "%n", "% n"];
+
+	private static readonly string[] PercentNegativePatterns =
+	[
+		"-n %", "-n%", "-%n", "%-n", "%n-", "n-%", "n%-", "-% n", "n %-", "% n-", "% -n", "n- %",
+	];
 
 	/// <summary>
 	/// Determines whether a format is one that <see cref="PreciseNumber"/> writes from the exact value: empty, or
