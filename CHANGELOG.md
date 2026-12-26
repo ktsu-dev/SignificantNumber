@@ -1,3 +1,9 @@
+## v3.1.3 (patch)
+
+Changes since v3.1.2:
+
+- [patch] Test that Parse and TryParse honour NumberStyles (Claude)
+
 ## v3.1.3-pre.1 (prerelease)
 
 Changes since v3.1.2:
