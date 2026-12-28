@@ -1,8 +1,7 @@
-## v3.1.4 (patch)
+## v3.1.5-pre.1 (prerelease)
 
-Changes since v3.1.3:
+Changes since v3.1.4:
 
-- Merge main into fix/exact-currency-percent-above-decimal (Claude)
-- Split the exact C/P formatter into helpers without nested ternaries (Claude)
-- Write C and P above decimal's range from the exact value [patch] (Claude)
+- Bump Polyfill from 12.1.0 to 12.2.0 (dependabot[bot])
+- Pin ktsu SDKs to one version (github-actions[bot])
 
